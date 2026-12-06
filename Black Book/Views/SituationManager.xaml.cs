@@ -1,12 +1,7 @@
 ﻿// SituationManager.xaml.cs
 using BlackBook.Models;
-using BlackBook.Security;
-using BlackBook.Storage;
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
-using System.IO;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
@@ -62,10 +57,10 @@ public partial class SituationManager : UserControl {
 	private async void DeleteSituation_Click (object sender, RoutedEventArgs e) {
 		if (SituationsList.SelectedItem is Situation situation) {
 			// Confirm deletion, warn if correspondence exists
-			var relatedInteractions = SessionManager.Data!.Interactions.Where(i => i.SituationId == situation.Id).ToList();
-			if (relatedInteractions.Any()) {
+			var relatedCount = SessionManager.Data!.Interactions.Count(i => i.SituationId == situation.Id);
+			if (relatedCount > 0) {
 				var confirm = MessageBox.Show(
-					$"You have {relatedInteractions.Count} item(s) of correspondence in {situation.Title}\r\n" +
+					$"You have {relatedCount} item(s) of correspondence in {situation.Title}\r\n" +
 					$"\r\nPermanently delete this case file?",
 					"Black Book", MessageBoxButton.YesNo, MessageBoxImage.None);
 				if (confirm != MessageBoxResult.Yes) return;
@@ -76,14 +71,16 @@ public partial class SituationManager : UserControl {
 					"Delete Situation", MessageBoxButton.YesNo, MessageBoxImage.Question);
 				if (confirm != MessageBoxResult.Yes) return;
 			}
-			// Remove interactions tied to this situation
-			foreach (var inter in relatedInteractions) {
-				SessionManager.Data.Interactions.Remove(inter);
-			}
-			// Remove situation
-			SessionManager.Data.Situations.Remove(situation);
+			using var submission = PendingSubmission.TryBegin(this);
+			if (submission is null) return;
 			try {
-				await SessionManager.SaveCurrentProfileAsync(CancellationToken.None);
+				await SessionManager.CommitChangeAsync(staged => {
+					var target = staged.Situations.First(s => s.Id == situation.Id);
+					foreach (var interaction in staged.Interactions.Where(i => i.SituationId == target.Id).ToList()) {
+						staged.Interactions.Remove(interaction);
+					}
+					staged.Situations.Remove(target);
+				});
 			}
 			catch (System.Exception ex) {
 				MessageBox.Show($"Failed to save data:\n{ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -125,16 +122,12 @@ public partial class SituationManager : UserControl {
 
 			if (confirm != MessageBoxResult.Yes) return;
 
-			SessionManager.Data!.Interactions.Remove(interaction);
-			interaction.Person?.NotifyListsChanged();
-
-			if (interaction.SituationId.HasValue) {
-				var situation = SessionManager.Data.Situations.FirstOrDefault(s => s.Id == interaction.SituationId.Value);
-				situation?.NotifyListsChanged();
-			}
-
+			using var submission = PendingSubmission.TryBegin(this);
+			if (submission is null) return;
 			try {
-				await SessionManager.SaveCurrentProfileAsync();
+				await SessionManager.CommitChangeAsync(staged => {
+					staged.Interactions.Remove(staged.Interactions.First(i => i.Id == interaction.Id));
+				});
 			}
 			catch (Exception ex) {
 				MessageBox.Show($"Failed to delete correspondence:\n{ex.Message}",
@@ -142,7 +135,12 @@ public partial class SituationManager : UserControl {
 				return;
 			}
 
-			CollectionViewSource.GetDefaultView(HistoryList.ItemsSource).Refresh();
+			interaction.Person?.NotifyListsChanged();
+			if (interaction.SituationId.HasValue) {
+				var situation = SessionManager.Data!.Situations.FirstOrDefault(s => s.Id == interaction.SituationId.Value);
+				situation?.NotifyListsChanged();
+			}
+			CollectionViewSource.GetDefaultView(HistoryList.ItemsSource)?.Refresh();
 			MessageBox.Show("This record has been deleted",
 				"Black Book", MessageBoxButton.OK, MessageBoxImage.None);
 		}
@@ -171,9 +169,10 @@ public partial class SituationManager : UserControl {
 
 	private async void ArchiveSituation_Click(object sender, RoutedEventArgs e) {
 		if (SituationsList.SelectedItem is Situation situation) {
-			situation.IsArchived = true;
+			using var submission = PendingSubmission.TryBegin(this);
+			if (submission is null) return;
 			try {
-				await SessionManager.SaveCurrentProfileAsync(System.Threading.CancellationToken.None);
+				await SessionManager.CommitChangeAsync(staged => staged.Situations.First(s => s.Id == situation.Id).IsArchived = true);
 			}
 			catch (System.Exception ex) {
 				MessageBox.Show($"Failed to save data:\n{ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -212,4 +211,3 @@ public static class Extensions {
 		if (item.HasValue) action(item.Value);
 	}
 }
-

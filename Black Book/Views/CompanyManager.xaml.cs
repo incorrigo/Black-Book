@@ -1,12 +1,9 @@
 ﻿// CompanyManager.xaml.cs
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using BlackBook.Models;
-using BlackBook.Security;
 using BlackBook.Storage;
 
 namespace BlackBook.Views;
@@ -47,20 +44,24 @@ public partial class CompanyManager : UserControl {
 
 	private async void DeleteCompany_Click (object sender, RoutedEventArgs e) {
 		if (CompanyList.SelectedItem is Company company) {
-			bool hasContacts = SessionManager.Data!.People.Any(p => p.CompanyId == company.Id);
-			bool hasInteractions = SessionManager.Data.Interactions.Any(i => i.CompanyId == company.Id);
-			if (hasContacts || hasInteractions) {
-				MessageBox.Show("This company is linked to contacts and correspondence\r\n" +
-					"\r\nIt cannot be deleted until these links have been removed",
-					"Black Book", MessageBoxButton.OK, MessageBoxImage.Error);
+			const string linkedCompanyMessage = "This company is linked to contacts and correspondence\r\n" +
+				"\r\nIt cannot be deleted until these links have been removed";
+			bool HasLinks(BlackBookContainer data) =>
+				data.People.Any(p => p.CompanyId == company.Id) || data.Interactions.Any(i => i.CompanyId == company.Id);
+			if (HasLinks(SessionManager.Data!)) {
+				MessageBox.Show(linkedCompanyMessage, "Black Book", MessageBoxButton.OK, MessageBoxImage.Error);
 				return;
 			}
 			var confirm = MessageBox.Show($"Permanently delete {company.Name}?",
 				"Delete Company", MessageBoxButton.YesNo, MessageBoxImage.Question);
 			if (confirm != MessageBoxResult.Yes) return;
-			SessionManager.Data.Companies.Remove(company);
+			using var submission = PendingSubmission.TryBegin(this);
+			if (submission is null) return;
 			try {
-				await SessionManager.SaveCurrentProfileAsync(CancellationToken.None);
+				await SessionManager.CommitChangeAsync(staged => {
+					if (HasLinks(staged)) throw new InvalidOperationException(linkedCompanyMessage);
+					staged.Companies.Remove(staged.Companies.First(c => c.Id == company.Id));
+				});
 			}
 			catch (System.Exception ex) {
 				MessageBox.Show($"Failed to save data:\n{ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);

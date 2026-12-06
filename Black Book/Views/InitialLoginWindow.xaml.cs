@@ -15,6 +15,7 @@ public partial class InitialLoginWindow : Window {
 
 	public InitialLoginWindow () {
 		InitializeComponent();
+		Closed += (_, _) => PasswordInput.Clear();
 		LoadProfiles();
 		ProfileList.ItemsSource = Profiles;
 	}
@@ -105,6 +106,8 @@ public partial class InitialLoginWindow : Window {
 
 		bool ok;
 		try {
+			using var submission = PendingSubmission.TryBegin(this);
+			if (submission is null) return;
 			ok = await SessionManager.LoadSessionAsync(selectedProfile.Name, password);
 		}
 		catch (Exception ex) {

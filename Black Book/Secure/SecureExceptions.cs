@@ -9,6 +9,8 @@ using System.IO;
 
 namespace BlackBook.Security;
 
+internal sealed class ProfileStateException (string message, Exception? cause = null) : IOException(message, cause) { }
+
 public sealed class ProfileAlreadyExistsException : IOException {
 	public ProfileAlreadyExistsException () : base("A profile with this name already exists. Choose another name.") { }
 }

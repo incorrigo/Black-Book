@@ -23,17 +23,33 @@ public partial class MainWindow : Window {
 			this.MinHeight = 600;
 		};
 
-		this.Closed += (_, _) => SessionManager.ClearSession();
+		Closed += (_, _) => {
+			try {
+				// Explicit WPF shutdown may close windows even while an operation is pending.
+				if (!SessionManager.IsBusy) SessionManager.ClearSession();
+			} finally {
+				DataContext = null;
+				PeopleManagerView.DataContext = null;
+				CompanyManagerView.DataContext = null;
+				SituationManagerView.DataContext = null;
+				ObjectiveManagerView.DataContext = null;
+			}
+		};
+		Closing += (_, e) => {
+			if (SessionManager.IsBusy) e.Cancel = true;
+		};
 	}
 
 
 	private void CloseProfile_Click (object sender, RoutedEventArgs e) {
+		if (SessionManager.IsBusy) return;
 		SessionManager.ClearSession();
 		new InitialLoginWindow().Show();
 		this.Close();
 	}
 
 	private void Exit_Click (object sender, RoutedEventArgs e) {
+		if (SessionManager.IsBusy) return;
 		SessionManager.ClearSession();
 		Application.Current.Shutdown();
 	}
@@ -61,9 +77,11 @@ public partial class MainWindow : Window {
 	private async void DeleteProfile_Click (object sender, RoutedEventArgs e) {
 		var confirmWindow = new ProfileDeleteConfirmWindow();
 		confirmWindow.Owner = this;
-		if (confirmWindow.ShowDialog() != true)
+		if (confirmWindow.ShowConfirmation() is not { } confirmation)
 			return;
 
+		using var submission = PendingSubmission.TryBegin(this);
+		if (submission is null) return;
 		var progressWindow = new ProfileDeleteProgressWindow();
 		progressWindow.Owner = this;
 		progressWindow.Show();
@@ -71,12 +89,14 @@ public partial class MainWindow : Window {
 		var progress = new Progress<double>(val => progressWindow.SetProgress(val));
 
 		try {
-			await Security.ForensicProfileDeletion.DeleteProfileAsync(
-				confirmWindow.ProfileName,
-				confirmWindow.Password,
-				confirmWindow.ConfirmDelete,
+			var deletion = Security.ForensicProfileDeletion.DeleteProfileAsync(
+				confirmation.ProfileName,
+				confirmation.Password,
+				confirmation.ConfirmDelete,
 				Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Users"),
 				progress);
+			confirmation.Password = string.Empty;
+			await deletion;
 
 			progressWindow.Close();
 
@@ -85,6 +105,7 @@ public partial class MainWindow : Window {
 				"Your profile has been deleted once and for all",
 				"Forensic Delete", MessageBoxButton.OK, MessageBoxImage.Information);
 
+			submission.Dispose();
 			Application.Current.Shutdown();
 		}
 		catch (Exception ex) {

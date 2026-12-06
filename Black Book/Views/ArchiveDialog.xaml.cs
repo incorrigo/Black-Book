@@ -1,5 +1,4 @@
 ﻿using System;
-using System.ComponentModel;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,7 +14,6 @@ public partial class ArchiveDialog : Window {
 	private readonly ArchiveKind _kind;
 	private readonly BlackBookContainer _data;
 	private readonly ListCollectionView _view;
-	private bool _restoreInProgress;
 
 	public ArchiveDialog(ArchiveKind kind) {
 		InitializeComponent();
@@ -53,40 +51,23 @@ public partial class ArchiveDialog : Window {
 	}
 
 	private async Task RestoreSelectedAsync() {
-		if (_restoreInProgress) return;
-
-		var selected = ArchiveList.SelectedItem;
-		Action<bool>? setArchived = selected switch {
-			Objective { IsArchived: true } objective => archived => objective.IsArchived = archived,
-			Situation { IsArchived: true } situation => archived => situation.IsArchived = archived,
+		Action<BlackBookContainer>? restore = ArchiveList.SelectedItem switch {
+			Objective { IsArchived: true } objective => staged => staged.Objectives.First(o => o.Id == objective.Id).IsArchived = false,
+			Situation { IsArchived: true } situation => staged => staged.Situations.First(s => s.Id == situation.Id).IsArchived = false,
 			_ => null
 		};
-		if (setArchived is null) return;
+		if (restore is null) return;
 
-		_restoreInProgress = true;
-		IsEnabled = false;
+		using var submission = PendingSubmission.TryBegin(this);
+		if (submission is null) return;
 		try {
-			setArchived(false);
-			await SessionManager.SaveCurrentProfileAsync();
+			await SessionManager.CommitChangeAsync(restore);
 		} catch (Exception ex) {
-			setArchived(true);
-			_view.Refresh();
-			ArchiveList.SelectedItem = selected;
 			MessageBox.Show(this, $"Failed to save data:\n{ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
 			return;
-		} finally {
-			_restoreInProgress = false;
-			IsEnabled = true;
 		}
 
 		_view.Refresh();
-	}
-
-	protected override void OnClosing(CancelEventArgs e) {
-		base.OnClosing(e);
-		if (_restoreInProgress) {
-			e.Cancel = true;
-		}
 	}
 
 	private void ArchiveList_SelectionChanged(object sender, SelectionChangedEventArgs e) {

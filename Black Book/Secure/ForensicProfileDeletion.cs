@@ -30,16 +30,27 @@ public static class ForensicProfileDeletion {
 
 		try {
 			// Secure profile load makes successful login intrinsic to iniitate delete procedure
-			await SecureProfileManager.LoadAsync(profileName, password, usersRootDirectory);
+			var authenticatedBook = await SecureProfileManager.LoadAsync(profileName, password, usersRootDirectory);
+			authenticatedBook.Clear();
 		}
 		catch {
 			// We do not proceed if the user could not be authenticated
 			throw new UnauthorizedAccessException("Profile password validation failed. Forensic delete could not continue because the secure profile login was not successful");
 		}
 
+		var directory = new DirectoryInfo(profileDir);
+		if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
+			throw new IOException("Deletion stopped because the profile folder is a link.");
+		var entries = directory.GetFileSystemInfos();
+		if (entries.Length != targetFiles.Length || entries.Any(entry =>
+			!targetFiles.Contains(entry.Name, StringComparer.Ordinal) ||
+			(entry.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)) {
+			throw new IOException("Deletion requires a folder containing only the two regular profile files named file and file.file. No profile files were changed.");
+		}
+
 		// Prepare a random binary matrix which will be applied
 		const int iterations = 58; // <-- this many times
-		RandomNumberGenerator rng = RandomNumberGenerator.Create();
+		using var rng = RandomNumberGenerator.Create();
 
 		// Calculate the total number of steps for progress reporting
 		int totalSteps = iterations * targetFiles.Length;
@@ -96,15 +107,7 @@ public static class ForensicProfileDeletion {
 		}
 
 		foreach (var fileName in targetFiles) {
-			var filePath = Path.Combine(profileDir, fileName);
-			if (File.Exists(filePath)) {
-				// Add "shit_for_brains" to the file name
-				var misleadName = Path.Combine(profileDir, fileName + "_shit_for_brains");
-				File.Move(filePath, misleadName, overwrite: true);
-
-				// Delete the file from disk
-				File.Delete(misleadName);
-			}
+			File.Delete(Path.Combine(profileDir, fileName));
 		}
 
 		// Wipe the encryption keys from memory
@@ -113,7 +116,7 @@ public static class ForensicProfileDeletion {
 		rsa.Clear();
 		aes.Clear();
 
-		// Delete the folder so the profile disappears from the login list
-		Directory.Delete(profileDir, recursive: true);
+		// Leave anything added to the folder while deletion was running in place.
+		directory.Delete(recursive: false);
 	}
 }
