@@ -37,14 +37,14 @@
 			Grid.Row="1" Grid.Column="0" Margin="0 0 8 0"/>
 		<PasswordBox x:Name="PasswordBox" Grid.Row="1" Grid.Column="1"
 			Width="250" Padding="6" Margin="0 0 0 8"
-			PasswordChanged="PasswordBox_PasswordChanged"/>
+			PasswordChanged="PasswordChanged"/>
 
 		<!-- Confirm Password input -->
 		<TextBlock Text="Confirm Password:" VerticalAlignment="Center"
 			Grid.Row="2" Grid.Column="0" Margin="0 0 8 0"/>
 		<PasswordBox x:Name="ConfirmPasswordBox" Grid.Row="2" Grid.Column="1"
 			Width="250" Padding="6" Margin="0 0 0 8"
-			PasswordChanged="ConfirmPasswordBox_PasswordChanged"/>
+			PasswordChanged="PasswordChanged"/>
 
 		<!-- Password strength indicator bar -->
 		<Rectangle x:Name="PasswordStrengthIndicator"

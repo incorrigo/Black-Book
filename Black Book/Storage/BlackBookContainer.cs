@@ -1,6 +1,7 @@
 ﻿using BlackBook.Models;
-using System.Collections.Generic;
+using System.Collections;
 using System.Collections.ObjectModel;
+using System.Runtime.ExceptionServices;
 
 namespace BlackBook.Storage;
 
@@ -17,10 +18,15 @@ public class BlackBookContainer {
 	public string Version { get; set; } = "1.0.0";
 
 	public void Clear () {
-		People.Clear();
-		Companies.Clear();
-		Interactions.Clear();
-		Situations.Clear();
-		Objectives.Clear();
+		Exception? notificationError = null;
+		foreach (IList records in new IList[] { People, Companies, Interactions, Situations, Objectives }) {
+			try {
+				records.Clear();
+			} catch (Exception ex) {
+				// One failing view must not keep the other collections alive.
+				notificationError ??= ex;
+			}
+		}
+		if (notificationError is not null) ExceptionDispatchInfo.Throw(notificationError);
 	}
 }

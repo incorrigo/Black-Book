@@ -6,46 +6,41 @@
 
 
 using System;
-using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using BlackBook.Security;
-using BlackBook.Storage;
 
 namespace BlackBook.Views;
 
 public partial class ChangePasswordWindow : Window {
-	private bool passwordsMatch = false;
 	public ChangePasswordWindow () {
 		InitializeComponent();
 		ChangeButton.IsEnabled = false;
+		Closed += (_, _) => {
+			CurrentPasswordBox.PasswordChanged -= PasswordChanged;
+			NewPasswordBox.PasswordChanged -= PasswordChanged;
+			ConfirmPasswordBox.PasswordChanged -= PasswordChanged;
+			CurrentPasswordBox.Clear();
+			NewPasswordBox.Clear();
+			ConfirmPasswordBox.Clear();
+		};
 	}
 
-	private void NewPasswordBox_PasswordChanged (object sender, RoutedEventArgs e) {
-		string pw = NewPasswordBox.Password;
-		var strength = EvaluatePasswordStrength(pw);
-		PasswordStrengthIndicator.Fill = strength switch {
+	private void PasswordChanged (object sender, RoutedEventArgs e) {
+		using var current = new PasswordCharacters(CurrentPasswordBox);
+		using var password = new PasswordCharacters(NewPasswordBox);
+		using var confirm = new PasswordCharacters(ConfirmPasswordBox);
+		PasswordStrengthIndicator.Fill = password.Strength() switch {
 			PasswordStrength.Weak => new SolidColorBrush(Color.FromRgb(120, 40, 40)),   // dark red
 			PasswordStrength.Medium => new SolidColorBrush(Color.FromRgb(128, 0, 128)),   // purple
 			PasswordStrength.Strong => new SolidColorBrush(Color.FromRgb(0, 128, 0)),     // green
 			_ => new SolidColorBrush(Color.FromRgb(128, 128, 128))  // gray
 		};
-		ValidateForm();
-	}
-
-	private void ConfirmPasswordBox_PasswordChanged (object sender, RoutedEventArgs e) {
-		passwordsMatch = ConfirmPasswordBox.Password == NewPasswordBox.Password && NewPasswordBox.Password.Length > 0;
-		ConfirmPasswordBox.BorderBrush = passwordsMatch
+		bool matches = !password.Value.IsEmpty && password.Value.SequenceEqual(confirm.Value);
+		ConfirmPasswordBox.BorderBrush = matches
 			? new SolidColorBrush(Color.FromRgb(0, 200, 0))       // green border if match
 			: new SolidColorBrush(Color.FromRgb(171, 173, 179));  // default light gray border
-		ValidateForm();
-	}
-
-	private void ValidateForm () {
-		bool valid = !string.IsNullOrWhiteSpace(CurrentPasswordBox.Password)
-			&& !string.IsNullOrWhiteSpace(NewPasswordBox.Password)
-			&& passwordsMatch;
-		ChangeButton.IsEnabled = valid;
+		ChangeButton.IsEnabled = !current.Value.IsWhiteSpace() && !password.Value.IsWhiteSpace() && matches;
 	}
 
 	private async void Change_Click (object sender, RoutedEventArgs e) {
@@ -57,18 +52,21 @@ public partial class ChangePasswordWindow : Window {
 				MessageBoxButton.OK, MessageBoxImage.Warning);
 			return;
 		}
-		if (!passwordsMatch) {
+		if (!PasswordCharacters.Matches(ConfirmPasswordBox, newPw)) {
 			MessageBox.Show("Both of the new passwords must match", "Confirm Password",
 				MessageBoxButton.OK, MessageBoxImage.Error);
 			return;
 		}
+		if (string.Equals(currentPw, newPw, StringComparison.Ordinal)) {
+			MessageBox.Show("Choose a password different from your current password.", "Change Password",
+				MessageBoxButton.OK, MessageBoxImage.Warning);
+			return;
+		}
 
 		try {
-			await SecureProfileManager.ChangePasswordAsync(
-				SessionManager.CurrentUserName,
-				currentPw,
-				newPw,
-				ProfilePaths.UsersRoot);
+			using var submission = PendingSubmission.TryBegin(this);
+			if (submission is null) return;
+			await SessionManager.ChangePasswordAsync(currentPw, newPw);
 		}
 		catch (ProfileAuthenticationException) {
 			MessageBox.Show("The current password you entered is incorrect", "Change Password",
@@ -90,24 +88,5 @@ public partial class ChangePasswordWindow : Window {
 
 	private void Cancel_Click (object sender, RoutedEventArgs e) {
 		this.Close();
-	}
-
-	private enum PasswordStrength { None, Weak, Medium, Strong }
-
-	private PasswordStrength EvaluatePasswordStrength (string password) {
-		if (password.Length >= 12
-			&& password.Any(char.IsUpper)
-			&& password.Any(char.IsDigit)
-			&& password.Any(ch => !char.IsLetterOrDigit(ch))) {
-			return PasswordStrength.Strong;
-		}
-		if (password.Length >= 8
-			&& (password.Any(char.IsUpper) || password.Any(char.IsDigit))) {
-			return PasswordStrength.Medium;
-		}
-		if (password.Length >= 4) {
-			return PasswordStrength.Weak;
-		}
-		return PasswordStrength.None;
 	}
 }

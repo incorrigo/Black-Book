@@ -1,21 +1,21 @@
 ﻿using System;
 using System.Linq;
-using System.Threading;
 using System.Windows;
 using BlackBook.Models;
-using BlackBook.Security;
-using BlackBook.Storage;
 
 namespace BlackBook.Views;
 
 public partial class ObjectiveEntryWindow : Window {
-	private readonly BlackBookContainer data;
-	private Objective? editingObjective;
+	private readonly Guid objectiveId;
+	private readonly bool isEditing;
 	private bool _isSyncingWaitingImportance;
 
 	public ObjectiveEntryWindow (Objective? objectiveToEdit = null) {
 		InitializeComponent();
-		data = SessionManager.Data!;
+		Closed += (_, _) => EditorContents.Release(this);
+		objectiveId = objectiveToEdit?.Id ?? Guid.NewGuid();
+		isEditing = objectiveToEdit != null;
+		var data = SessionManager.Data!;
 		DataContext = data;
 
 		if (objectiveToEdit != null) {
@@ -31,7 +31,6 @@ public partial class ObjectiveEntryWindow : Window {
 			FollowUpDatePicker.SelectedDate = objectiveToEdit.FollowUp;
 			DueDatePicker.SelectedDate = objectiveToEdit.DueDate;
 			DescBox.Text = objectiveToEdit.Description;
-			editingObjective = objectiveToEdit;
 		}
 	}
 
@@ -93,8 +92,8 @@ public partial class ObjectiveEntryWindow : Window {
 
 		// Enforce delegated/waiting follow-up rules and date relationships
 		var importance = (Objective.Priority)ImportanceComboBox.SelectedIndex;
-		var dueDate = DueDatePicker.SelectedDate!.Value.Date;
-		DateTime? followUp = FollowUpDatePicker.SelectedDate?.Date;
+		var dueDate = DueDatePicker.SelectedDate!.Value;
+		var followUp = FollowUpDatePicker.SelectedDate;
 
 		if (importance == Objective.Priority.Delegated && followUp == null) {
 			MessageBox.Show("Delegated objective must have a follow-up date",
@@ -102,46 +101,43 @@ public partial class ObjectiveEntryWindow : Window {
 			return;
 		}
 
-		if ((importance == Objective.Priority.Delegated || WaitingCheckBox.IsChecked == true) && followUp != null && followUp.Value >= dueDate) {
+		if ((importance == Objective.Priority.Delegated || WaitingCheckBox.IsChecked == true) && followUp != null && followUp.Value.Date >= dueDate.Date) {
 			MessageBox.Show("Follow-up date must be before the deadline. If you need a later follow-up, move the deadline later.",
 				"Follow-Up vs Deadline", MessageBoxButton.OK, MessageBoxImage.Warning);
 			return;
 		}
 
-		var selectedSituation = (Situation)SituationComboBox.SelectedItem;
-		var selectedPerson = PersonComboBox.SelectedItem as Person;
-
-		if (editingObjective != null) {
-			// Objective modification
-			editingObjective.Title = TitleBox.Text.Trim();
-			editingObjective.SituationId = selectedSituation.Id;
-			editingObjective.PersonId = selectedPerson?.Id;
-			editingObjective.Importance = (Objective.Priority)ImportanceComboBox.SelectedIndex;
-			editingObjective.Waiting = WaitingCheckBox.IsChecked == true;
-			editingObjective.ReasonForWait = ReasonBox.Text.Trim();
-			editingObjective.FollowUp = FollowUpDatePicker.SelectedDate;
-			editingObjective.DueDate = DueDatePicker.SelectedDate;
-			editingObjective.Description = DescBox.Text.Trim();
-		}
-		else {
-			// Create new objective
-			var objective = new Objective {
-				Title = TitleBox.Text.Trim(),
-				SituationId = selectedSituation.Id,
-				PersonId = selectedPerson?.Id,
-				Importance = (Objective.Priority)ImportanceComboBox.SelectedIndex,
-				Waiting = WaitingCheckBox.IsChecked == true,
-				ReasonForWait = ReasonBox.Text.Trim(),
-				FollowUp = FollowUpDatePicker.SelectedDate,
-				DueDate = DueDatePicker.SelectedDate,
-				Description = DescBox.Text.Trim(),
-				Created = DateTime.UtcNow
-			};
-			data.Objectives.Add(objective);
-		}
+		var title = TitleBox.Text.Trim();
+		var situationId = ((Situation)SituationComboBox.SelectedItem).Id;
+		var personId = (PersonComboBox.SelectedItem as Person)?.Id;
+		var waiting = WaitingCheckBox.IsChecked == true;
+		var reason = ReasonBox.Text.Trim();
+		var description = DescBox.Text.Trim();
 
 		try {
-			await SessionManager.SaveCurrentProfileAsync(CancellationToken.None);
+			using var submission = PendingSubmission.TryBegin(this);
+			if (submission is null) return;
+			await SessionManager.CommitChangeAsync(draft => {
+				if (!draft.Situations.Any(s => s.Id == situationId) ||
+					(personId.HasValue && !draft.People.Any(p => p.Id == personId.Value)))
+					throw new InvalidOperationException("The selected situation or person is no longer available.");
+
+				var objective = draft.Objectives.FirstOrDefault(item => item.Id == objectiveId);
+				if (objective is null) {
+					if (isEditing) throw new InvalidOperationException("This objective is no longer available.");
+					objective = new Objective { Id = objectiveId };
+					draft.Objectives.Add(objective);
+				}
+				objective.Title = title;
+				objective.SituationId = situationId;
+				objective.PersonId = personId;
+				objective.Importance = importance;
+				objective.Waiting = waiting;
+				objective.ReasonForWait = reason;
+				objective.FollowUp = followUp;
+				objective.DueDate = dueDate;
+				objective.Description = description;
+			});
 		}
 		catch (Exception ex) {
 			MessageBox.Show($"Failed to save objective:\r\n\r\n{ex.Message}", "Exception",
@@ -149,7 +145,7 @@ public partial class ObjectiveEntryWindow : Window {
 			return;
 		}
 
-		MessageBox.Show(editingObjective != null
+		MessageBox.Show(isEditing
 			? "Objective amendments have been filed"
 			: "Your new objective has been filed",
 			"Black Book", MessageBoxButton.OK, MessageBoxImage.None);

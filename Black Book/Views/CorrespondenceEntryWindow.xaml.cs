@@ -1,14 +1,9 @@
 ﻿// CorrespondenceEntryWindow.xaml.cs
-using BlackBook;
-using System.IO;
 using BlackBook.Models;
-using BlackBook.Security;
 using BlackBook.Storage;
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -16,24 +11,26 @@ using System.Windows.Data;
 namespace BlackBook.Views;
 
 public partial class CorrespondenceEntryWindow : Window {
-	private readonly BlackBookContainer data;
-	private readonly ObservableCollection<Person> people;
-	private readonly ObservableCollection<Company> companies;
-	private readonly ObservableCollection<Situation> situations;
-	private readonly ObservableCollection<Interaction> interactions;
+	private readonly Guid _entryId = Guid.NewGuid();
+	private BlackBookContainer data => (BlackBookContainer)DataContext;
+	private ObservableCollection<Person> people => data.People;
+	private ObservableCollection<Company> companies => data.Companies;
+	private ObservableCollection<Situation> situations => data.Situations;
+	private ObservableCollection<Interaction> interactions => data.Interactions;
 
 	public CorrespondenceEntryWindow () {
 		InitializeComponent();
-		data = SessionManager.Data!;
-		DataContext = data;
-		people = data.People;
-		companies = data.Companies;
-		situations = data.Situations;
-		interactions = data.Interactions;
+		DataContext = SessionManager.Data;
 		TimestampText.Text = DateTime.Now.ToString("yyyy-MM-dd [dddd] - HH:mm");
 		PersonComboBox.SelectionChanged += PersonComboBox_SelectionChanged;
 		PersonComboBox.LostFocus += PersonComboBox_LostFocus;
-		HistoryList.SelectionChanged += HistoryList_SelectionChanged;
+		Closed += (_, _) => {
+			PersonComboBox.SelectionChanged -= PersonComboBox_SelectionChanged;
+			PersonComboBox.LostFocus -= PersonComboBox_LostFocus;
+			HistoryList.SelectionChanged -= HistoryList_SelectionChanged;
+			HistoryList.ItemsSource = null;
+			EditorContents.Release(this);
+		};
 		// Pre-load history if person field already has content
 		LoadInteractionHistory();
 	}
@@ -124,75 +121,52 @@ public partial class CorrespondenceEntryWindow : Window {
 			return;
 		}
 
-		// ─── Situation explicitly resolved first ────
-		Situation situation;
-		var situationTitle = SituationComboBox.Text.Trim();
-		if (!string.IsNullOrEmpty(situationTitle)) {
-			situation = situations.FirstOrDefault(s => s.Title.Equals(situationTitle, StringComparison.OrdinalIgnoreCase))
-				?? new Situation {
-					Title = situationTitle,
-					Status = SituationStatus.New
-				};
-			if (!situations.Contains(situation)) situations.Add(situation);
-		}
-		else {
-			situation = situations.FirstOrDefault(s => s.Title.Equals("AdHoc", StringComparison.OrdinalIgnoreCase))
-				?? new Situation {
-					Title = "Untitled Situation",
-					Status = SituationStatus.New,
-					Description = "No description specified"
-				};
-			if (!situations.Contains(situation)) situations.Add(situation);
-		}
+		using var submission = PendingSubmission.TryBegin(this);
+		if (submission is null) return;
 
-		// ─── Objective explicitly resolved second ────
-		Objective objective = null;
-		var objectiveTitle = ObjectiveComboBox.Text.Trim();
-		if (!string.IsNullOrWhiteSpace(objectiveTitle)) {
-			objective = data.Objectives.FirstOrDefault(o => o.Title.Equals(objectiveTitle, StringComparison.OrdinalIgnoreCase))
-				?? new Objective {
-					Title = objectiveTitle,
-					SituationId = situation.Id,
-					Created = DateTime.UtcNow
-				};
-			if (!data.Objectives.Contains(objective)) data.Objectives.Add(objective);
-		}
-
-		// ─── Person explicitly resolved third ────
 		var personName = PersonComboBox.Text.Trim();
-		var person = people.FirstOrDefault(p => p.Name.Equals(personName, StringComparison.OrdinalIgnoreCase))
-			?? new Person { Name = personName };
-		if (!people.Contains(person)) people.Add(person);
-		person.Relationship = (RelationshipType)RelationshipComboBox.SelectedIndex;
-
-		// ─── Company explicitly resolved fourth ────
-		Company company = null;
 		var companyName = CompanyComboBox.Text.Trim();
-		if (!string.IsNullOrEmpty(companyName)) {
-			company = companies.FirstOrDefault(c => c.Name.Equals(companyName, StringComparison.OrdinalIgnoreCase))
-				?? new Company { Name = companyName };
-			if (!companies.Contains(company)) companies.Add(company);
-			person.CompanyId = company.Id;
-		}
-		else {
-			person.CompanyId = null;
-		}
-
-		// ─── Explicitly create Interaction last ────
-		var interaction = new Interaction {
-			PersonId = person.Id,
-			CompanyId = person.CompanyId,
-			SituationId = situation.Id,
-			ObjectiveId = objective?.Id,
-			Direction = (InteractionDirection)DirectionComboBox.SelectedIndex,
-			Type = (InteractionType)InteractionTypeComboBox.SelectedIndex,
-			Notes = NotesTextBox.Text.Trim(),
-			Timestamp = DateTime.UtcNow
-		};
-		interactions.Add(interaction);
+		var situationTitle = SituationComboBox.Text.Trim();
+		var objectiveTitle = ObjectiveComboBox.Text.Trim();
+		var selectedPersonId = (PersonComboBox.SelectedItem as Person)?.Id;
+		var selectedCompanyId = (CompanyComboBox.SelectedItem as Company)?.Id;
+		var selectedSituationId = (SituationComboBox.SelectedItem as Situation)?.Id;
+		var selectedObjectiveId = (ObjectiveComboBox.SelectedItem as Objective)?.Id;
+		var relationship = (RelationshipType)RelationshipComboBox.SelectedIndex;
+		var direction = (InteractionDirection)DirectionComboBox.SelectedIndex;
+		var type = (InteractionType)InteractionTypeComboBox.SelectedIndex;
+		var notes = NotesTextBox.Text.Trim();
+		var timestamp = DateTime.UtcNow;
 
 		try {
-			await SessionManager.SaveCurrentProfileAsync(CancellationToken.None);
+			await SessionManager.CommitChangeAsync(draft => {
+				var situation = FindOrAdd(draft.Situations, selectedSituationId,
+					situationTitle.Length == 0 ? "AdHoc" : situationTitle, s => s.Id, s => s.Title,
+					() => situationTitle.Length == 0
+						? new Situation { Title = "Untitled Situation", Status = SituationStatus.New, Description = "No description specified" }
+						: new Situation { Title = situationTitle, Status = SituationStatus.New });
+				var objective = objectiveTitle.Length == 0 ? null : FindOrAdd(draft.Objectives, selectedObjectiveId,
+					objectiveTitle, o => o.Id, o => o.Title,
+					() => new Objective { Title = objectiveTitle, SituationId = situation.Id, Created = timestamp });
+				var person = FindOrAdd(draft.People, selectedPersonId, personName, p => p.Id, p => p.Name,
+					() => new Person { Name = personName });
+				var company = companyName.Length == 0 ? null : FindOrAdd(draft.Companies, selectedCompanyId,
+					companyName, c => c.Id, c => c.Name, () => new Company { Name = companyName });
+
+				person.Relationship = relationship;
+				person.CompanyId = company?.Id;
+				draft.Interactions.Add(new Interaction {
+					Id = _entryId,
+					PersonId = person.Id,
+					CompanyId = company?.Id,
+					SituationId = situation.Id,
+					ObjectiveId = objective?.Id,
+					Direction = direction,
+					Type = type,
+					Notes = notes,
+					Timestamp = timestamp
+				});
+			});
 		}
 		catch (Exception ex) {
 			MessageBox.Show($"Failed to save data:\n{ex.Message}",
@@ -200,20 +174,33 @@ public partial class CorrespondenceEntryWindow : Window {
 			return;
 		}
 
+		var saved = interactions.First(i => i.Id == _entryId);
 		CollectionViewSource.GetDefaultView(situations).Refresh();
 		CollectionViewSource.GetDefaultView(interactions).Refresh();
-		person?.NotifyListsChanged();
-		company?.NotifyListsChanged();
-		situation.NotifyListsChanged();
-		objective?.NotifyListsChanged();
+		people.FirstOrDefault(p => p.Id == saved.PersonId)?.NotifyListsChanged();
+		companies.FirstOrDefault(c => c.Id == saved.CompanyId)?.NotifyListsChanged();
+		situations.FirstOrDefault(s => s.Id == saved.SituationId)?.NotifyListsChanged();
+		data.Objectives.FirstOrDefault(o => o.Id == saved.ObjectiveId)?.NotifyListsChanged();
 
 		MessageBox.Show("Your correspondence has been filed", "Black Book",
 			MessageBoxButton.OK, MessageBoxImage.Information);
 
+		submission.Dispose();
 		DialogResult = true;
 		Close();
 	}
 
+
+	private static T FindOrAdd<T> (ObservableCollection<T> records, Guid? selectedId, string name,
+		Func<T, Guid> getId, Func<T, string> getName, Func<T> create) where T : class {
+		var matching = records.Where(item => string.Equals(getName(item), name, StringComparison.OrdinalIgnoreCase));
+		var existing = matching.FirstOrDefault(item => getId(item) == selectedId) ?? matching.FirstOrDefault();
+		if (existing != null) return existing;
+
+		var record = create();
+		records.Add(record);
+		return record;
+	}
 
 	private void ReplyToSelected_Click (object sender, RoutedEventArgs e) {
 		if (HistoryList.SelectedItem is not Interaction selected) {

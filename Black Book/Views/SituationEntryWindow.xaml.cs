@@ -1,27 +1,25 @@
 ﻿// SituationEntryWindow.xaml.cs
 using System;
-using System.Threading;
+using System.Linq;
 using System.Windows;
 using BlackBook.Models;
-using BlackBook.Security;
-using BlackBook.Storage;
-using System.IO;
 
 namespace BlackBook.Views;
 
 public partial class SituationEntryWindow : Window {
-	private readonly BlackBookContainer data;
-	private Situation? editingSituation;
+	private readonly Guid situationId;
+	private readonly bool isEditing;
 
 	public SituationEntryWindow (Situation? situationToEdit = null) {
 		InitializeComponent();
-		data = SessionManager.Data!;
+		Closed += (_, _) => EditorContents.Release(this);
+		situationId = situationToEdit?.Id ?? Guid.NewGuid();
+		isEditing = situationToEdit != null;
 		if (situationToEdit != null) {
 			Title = "Edit Situation";
 			TitleBox.Text = situationToEdit.Title;
 			StatusBox.SelectedIndex = (int)situationToEdit.Status;
 			DescBox.Text = situationToEdit.Description;
-			editingSituation = situationToEdit;
 		}
 	}
 
@@ -47,35 +45,28 @@ public partial class SituationEntryWindow : Window {
 		}
 
 		var status = (SituationStatus)StatusBox.SelectedIndex;
-
-		if (editingSituation != null) {
-			// Update existing situation
-			editingSituation.Title = title;
-			var oldStatus = editingSituation.Status;
-			editingSituation.Status = status;
-			editingSituation.Description = DescBox.Text.Trim();
-
-			if (oldStatus != SituationStatus.DoneWith && status == SituationStatus.DoneWith) {
-				editingSituation.Closed = DateTime.UtcNow;
-			}
-			else if (oldStatus == SituationStatus.DoneWith && status != SituationStatus.DoneWith) {
-				editingSituation.Closed = null;
-			}
-		}
-		else {
-			// Create new situation
-			var situation = new Situation {
-				Title = title,
-				Status = status,
-				Description = DescBox.Text.Trim(),
-				Closed = status == SituationStatus.DoneWith ? DateTime.UtcNow : null
-			};
-
-			data.Situations.Add(situation);
-		}
+		var description = DescBox.Text.Trim();
 
 		try {
-			await SessionManager.SaveCurrentProfileAsync(CancellationToken.None);
+			using var submission = PendingSubmission.TryBegin(this);
+			if (submission is null) return;
+			await SessionManager.CommitChangeAsync(draft => {
+				var situation = draft.Situations.FirstOrDefault(item => item.Id == situationId);
+				if (situation is null) {
+					if (isEditing) throw new InvalidOperationException("This situation is no longer available.");
+					situation = new Situation { Id = situationId };
+					draft.Situations.Add(situation);
+				}
+				if (situation.Status != SituationStatus.DoneWith && status == SituationStatus.DoneWith) {
+					situation.Closed = DateTime.UtcNow;
+				}
+				else if (situation.Status == SituationStatus.DoneWith && status != SituationStatus.DoneWith) {
+					situation.Closed = null;
+				}
+				situation.Title = title;
+				situation.Status = status;
+				situation.Description = description;
+			});
 		}
 		catch (Exception ex) {
 			MessageBox.Show($"Failed to save data:\n{ex.Message}",
@@ -85,20 +76,15 @@ public partial class SituationEntryWindow : Window {
 			return;
 		}
 
-		MessageBox.Show(editingSituation != null
+		MessageBox.Show(isEditing
 			? "Situation updated successfully."
 			: "Situation added successfully.",
 			"Saved",
 			MessageBoxButton.OK,
 			MessageBoxImage.Information);
 
+		if (Owner is MainWindow mainWin) mainWin.SituationManagerView.RefreshGrouping();
 		DialogResult = true;
-
-		// Refresh situation grouping
-		var mainWin = (MainWindow)Owner;
-		mainWin.SituationManagerView.RefreshGrouping();
-
-		Close();
 	}
 
 }

@@ -1,12 +1,10 @@
-﻿using System.ComponentModel;
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using BlackBook.Helpers;
 using BlackBook.Models;
 using BlackBook.Storage;
-using BlackBook.Security;
 
 namespace BlackBook.Views;
 
@@ -40,14 +38,15 @@ public partial class ObjectiveManager : UserControl {
 
 	private async void ArchiveObjective_Click (object sender, RoutedEventArgs e) {
 		if (ObjectivesList.SelectedItem is Objective obj) {
-			obj.IsArchived = true;
-			var view = (ListCollectionView)CollectionViewSource.GetDefaultView(data.Objectives);
-			view.Refresh();
+			using var submission = PendingSubmission.TryBegin(this);
+			if (submission is null) return;
 			try {
-				await SessionManager.SaveCurrentProfileAsync(System.Threading.CancellationToken.None);
+				await SessionManager.CommitChangeAsync(staged => staged.Objectives.First(o => o.Id == obj.Id).IsArchived = true);
 			} catch (Exception ex) {
 				MessageBox.Show($"Failed to save data:\n{ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+				return;
 			}
+			CollectionViewSource.GetDefaultView(data.Objectives).Refresh();
 		}
 	}
 

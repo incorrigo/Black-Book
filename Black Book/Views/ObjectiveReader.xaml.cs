@@ -8,6 +8,7 @@ namespace BlackBook.Views;
 public partial class ObjectiveReader : Window {
 	public ObjectiveReader(Objective objective) {
 		InitializeComponent();
+		Closed += (_, _) => EditorContents.Release(this);
 		DataContext = new ObjectiveReaderVm(objective);
 	}
 

@@ -1,13 +1,9 @@
 ﻿// PeopleManager.xaml.cs
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using BlackBook.Models;
-using BlackBook.Security;
-using BlackBook.Storage;
 
 namespace BlackBook.Views;
 
@@ -49,15 +45,16 @@ public partial class PeopleManager : UserControl {
 				$"\r\nand all related correspondence?",
 				"Black Book", MessageBoxButton.YesNo, MessageBoxImage.Warning);
 			if (confirm != MessageBoxResult.Yes) return;
-			// Remove all interactions involving this person
-			var toRemove = SessionManager.Data!.Interactions.Where(i => i.PersonId == person.Id).ToList();
-			foreach (var inter in toRemove) {
-				SessionManager.Data.Interactions.Remove(inter);
-			}
-			// Remove person
-			SessionManager.Data.People.Remove(person);
+			using var submission = PendingSubmission.TryBegin(this);
+			if (submission is null) return;
 			try {
-				await SessionManager.SaveCurrentProfileAsync(CancellationToken.None);
+				await SessionManager.CommitChangeAsync(staged => {
+					var target = staged.People.First(p => p.Id == person.Id);
+					foreach (var interaction in staged.Interactions.Where(i => i.PersonId == target.Id).ToList()) {
+						staged.Interactions.Remove(interaction);
+					}
+					staged.People.Remove(target);
+				});
 			}
 			catch (System.Exception ex) {
 				MessageBox.Show($"Failed to save data:\n{ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);

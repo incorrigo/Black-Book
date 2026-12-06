@@ -18,6 +18,10 @@ public partial class InteractionReader : Window {
 
 	public InteractionReader (Interaction interaction, BlackBookContainer data) {
 		InitializeComponent();
+		Closed += (_, _) => {
+			EditorContents.Release(this);
+			SituationTitle = PersonName = Notes = InteractionGuid = string.Empty;
+		};
 
 		SituationTitle = data.Situations.FirstOrDefault(s => s.Id == interaction.SituationId)?.Title ?? "[No Situation]";
 		InteractionType = interaction.Type;
