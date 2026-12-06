@@ -31,3 +31,50 @@ Third party compliance and acknowledgement(s): This entire project is a *complet
 *Black Book* uses **Konscious.Security.Cryptography** which is covered in the third party acknowledgements *[3PL]* directory by *L01.txt*
 
 ---
+
+
+## Build-time code signing
+
+This project can sign its binaries during the build, but signing is opt-in so normal local builds do not depend on private certificate files.
+
+- Certificate location: the PFX file is expected at the repository root as `INCORRIGO_SYX_ENGLAND.PFX` (not tracked by Git).
+- When signing is enabled, all EXE and DLL files in `bin/<Configuration>/net8.0-windows` are signed after build.
+- Password:
+  - Environment variable: set `SIGN_PFX_PASSWORD` (Windows example: `setx SIGN_PFX_PASSWORD "<your_password>"`, then restart your terminal/IDE).
+  - If signing is requested and the password is missing, the build fails with a clear error.
+- Tooling:
+  - `signtool.exe` from the Windows SDK is used with SHA256 and an RFC3161 timestamp server.
+- Enable signing explicitly:
+
+```powershell
+dotnet build "Black Book\Black Book.csproj" -c Release /p:EnableCodeSigning=true
+```
+- Verifying signatures (PowerShell):
+
+  `Get-ChildItem "Black Book\bin\Debug\net8.0-windows" -Include *.exe,*.dll -Recurse | ForEach-Object { $sig = Get-AuthenticodeSignature $_.FullName; [PSCustomObject]@{ Path=$_.FullName; Status=$sig.Status; Subject=$sig.SignerCertificate.Subject } } | Format-Table -AutoSize`
+
+
+## Installing signtool.exe (if missing)
+
+If your build output shows "PowerShell fallback: True" or `Get-Command signtool.exe` returns nothing, install the Windows SDK, which includes signtool.exe.
+
+- Option A — via Visual Studio Installer (recommended):
+  - Open Visual Studio Installer > Modify (on your VS instance).
+  - Go to "Individual components" and check "Windows 10/11 SDK (latest)".
+  - Click Modify to install. This places signtool.exe under a path like:
+    - C:\Program Files (x86)\Windows Kits\10\bin\<version>\x64\signtool.exe
+    - C:\Program Files\Windows Kits\10\bin\<version>\x64\signtool.exe
+- Option B — standalone SDK:
+  - Download and install the latest Windows SDK from Microsoft: https://developer.microsoft.com/windows/downloads/windows-sdk/
+
+After installation you can verify:
+
+```powershell
+Get-Command signtool.exe
+```
+
+If `signtool.exe` is not on PATH, pin a specific copy with the MSBuild property when building:
+
+```powershell
+dotnet build "Black Book\Black Book.csproj" -c Release /p:EnableCodeSigning=true /p:SignToolPath="C:\\Program Files (x86)\\Windows Kits\\10\\bin\\<version>\\x64\\signtool.exe"
+```

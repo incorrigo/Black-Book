@@ -367,3 +367,14 @@ FodyWeavers.xsd
 /turnkey.png
 /Black Book/Black Book.zip
 /Black Book/Black Book.zip
+
+# Custom: Ignore local signing certificates and secrets
+# Old PFX (local only)
+/INCORRIGO_SYX_ENGLAND.PFX
+*.pfx
+*.snk
+/SIGN_PFX_PASSWORD.txt
+# New chain/private key files (local only)
+/INCORRIGO_SYX_ENGLAND.P7B
+/SIGN_PEM_PRIVATE.txt
+# End custom ignores

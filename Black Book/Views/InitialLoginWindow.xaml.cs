@@ -10,110 +10,136 @@ using System.Windows.Media;
 namespace BlackBook.Views;
 
 public partial class InitialLoginWindow : Window {
-    public ObservableCollection<ProfileItem> Profiles { get; set; } = new();
-    private CollectionViewSource profileViewSource;
+	public ObservableCollection<ProfileItem> Profiles { get; set; } = new();
+	private CollectionViewSource profileViewSource;
 
-    public InitialLoginWindow () {
-        InitializeComponent();
-        LoadProfiles();
-        ProfileList.ItemsSource = Profiles;
-    }
+	public InitialLoginWindow () {
+		InitializeComponent();
+		LoadProfiles();
+		ProfileList.ItemsSource = Profiles;
+	}
 
-    private void LoadProfiles () {
-        Profiles.Clear();
-        var root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Users");
-        if (!Directory.Exists(root)) return;
+	private void LoadProfiles () {
+		Profiles.Clear();
+		var root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Users");
+		if (!Directory.Exists(root)) return;
 
-        foreach (var dir in Directory.GetDirectories(root)) {
-            var profileName = Path.GetFileName(dir);
-            var hasData = File.Exists(Path.Combine(dir, "file"));
-            var hasKey = File.Exists(Path.Combine(dir, "file.file"));
+		foreach (var dir in Directory.GetDirectories(root)) {
+			var profileName = Path.GetFileName(dir);
+			try {
+				profileName = ProfilePaths.ValidateProfileName(profileName);
+			}
+			catch (ArgumentException) {
+				continue;
+			}
 
-            Profiles.Add(new ProfileItem {
-                Name = profileName,
-                HasData = hasData,
-                HasKey = hasKey,
-                DotColor = (hasData && hasKey) ? Brushes.Blue : Brushes.Gray
-            });
-        }
+			var hasData = File.Exists(Path.Combine(dir, "file"));
+			var hasKey = File.Exists(Path.Combine(dir, "file.file"));
 
-        // Explicitly reset ItemsSource to refresh ListView
-        ProfileList.ItemsSource = null;
-        ProfileList.ItemsSource = Profiles;
-    }
+			Profiles.Add(new ProfileItem {
+				Name = profileName,
+				HasData = hasData,
+				HasKey = hasKey,
+				DotColor = GetDotBrush(hasData, hasKey),
+				NameBrush = GetNameBrush(hasData, hasKey)
+			});
+		}
 
-    private void CreateProfile_Click (object sender, RoutedEventArgs e) {
-        var setup = new CertificateSetupWindow(onProfileCreated: LoadProfiles) { Owner = this };
-        if (setup.ShowDialog() == true) {
-            if (Profiles.Count > 0) {
-                ProfileList.SelectedIndex = Profiles.Count - 1;
-                PasswordInput.Clear();
-                PasswordInput.Focus();
-            }
-        }
-    }
+		// Explicitly reset ItemsSource to refresh ListView
+		ProfileList.ItemsSource = null;
+		ProfileList.ItemsSource = Profiles;
+	}
 
-
-
-    private void Cancel_Click (object sender, RoutedEventArgs e) => Close();
-
-    private void ProfileList_SelectionChanged (object sender, SelectionChangedEventArgs e) {
-        PasswordInput.Clear();
-
-        // Dispatcher guarantees UI focus update
-        Dispatcher.BeginInvoke(new Action(() => {
-            PasswordInput.Focus();
-        }), System.Windows.Threading.DispatcherPriority.Background);
-    }
+	private void CreateProfile_Click (object sender, RoutedEventArgs e) {
+		var setup = new CertificateSetupWindow(onProfileCreated: LoadProfiles) { Owner = this };
+		if (setup.ShowDialog() == true) {
+			if (Profiles.Count > 0) {
+				ProfileList.SelectedIndex = Profiles.Count - 1;
+				PasswordInput.Clear();
+				PasswordInput.Focus();
+			}
+		}
+	}
 
 
 
-    private async void Unlock_Click (object sender, RoutedEventArgs e) {
-        if (ProfileList.SelectedItem is not ProfileItem selectedProfile) {
-            MessageBox.Show("Please select a profile first.", "Incomplete",
-                            MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
+	private void Cancel_Click (object sender, RoutedEventArgs e) => Close();
 
-        if (!selectedProfile.HasKey || !selectedProfile.HasData) {
-            MessageBox.Show("Selected profile is missing essential files.", "Error",
-                            MessageBoxButton.OK, MessageBoxImage.Error);
-            return;
-        }
+	private void ProfileList_SelectionChanged (object sender, SelectionChangedEventArgs e) {
+		PasswordInput.Clear();
 
-        var password = PasswordInput.Password;
-        if (string.IsNullOrWhiteSpace(password)) {
-            MessageBox.Show("Enter a password.", "Incomplete",
-                            MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
+		// Dispatcher guarantees UI focus update
+		Dispatcher.BeginInvoke(new Action(() => {
+			PasswordInput.Focus();
+		}), System.Windows.Threading.DispatcherPriority.Background);
+	}
 
-        bool ok;
-        try {
-            ok = await SessionManager.LoadSessionAsync(selectedProfile.Name, password);
-        }
-        catch (Exception ex) {
-            MessageBox.Show($"Could not open profile: {ex.Message}", "Error",
-                            MessageBoxButton.OK, MessageBoxImage.Error);
-            return;
-        }
 
-        if (!ok) {
-            MessageBox.Show("Incorrect password.", "Error",
-                            MessageBoxButton.OK, MessageBoxImage.Error);
-            return;
-        }
 
-        new MainWindow().Show();
-        Close();
-    }
+	private async void Unlock_Click (object sender, RoutedEventArgs e) {
+		if (ProfileList.SelectedItem is not ProfileItem selectedProfile) {
+			MessageBox.Show("Please select a profile first.", "Incomplete",
+				MessageBoxButton.OK, MessageBoxImage.Warning);
+			return;
+		}
 
-    
+		if (!selectedProfile.HasData) {
+			MessageBox.Show("Selected profile is missing its data file.", "Error",
+				MessageBoxButton.OK, MessageBoxImage.Error);
+			return;
+		}
+
+		if (!selectedProfile.HasKey) {
+			MessageBox.Show("This profile is locked because file.file is not present.\r\n\r\nReplace file.file in the profile folder to unlock it.",
+				"Black Book | Key Removed",
+				MessageBoxButton.OK, MessageBoxImage.Warning);
+			return;
+		}
+
+		var password = PasswordInput.Password;
+		if (string.IsNullOrWhiteSpace(password)) {
+			MessageBox.Show("Enter a password.", "Incomplete",
+				MessageBoxButton.OK, MessageBoxImage.Warning);
+			return;
+		}
+
+		bool ok;
+		try {
+			ok = await SessionManager.LoadSessionAsync(selectedProfile.Name, password);
+		}
+		catch (Exception ex) {
+			MessageBox.Show($"Could not open profile: {ex.Message}", "Error",
+				MessageBoxButton.OK, MessageBoxImage.Error);
+			return;
+		}
+
+		if (!ok) {
+			MessageBox.Show("Incorrect password.", "Error",
+				MessageBoxButton.OK, MessageBoxImage.Error);
+			return;
+		}
+
+		new MainWindow().Show();
+		Close();
+	}
+
+	private static Brush GetDotBrush (bool hasData, bool hasKey) {
+		if (hasData && hasKey) return Brushes.Blue;
+		if (hasData) return Brushes.DarkGoldenrod;
+		return Brushes.Gray;
+	}
+
+	private static Brush GetNameBrush (bool hasData, bool hasKey) {
+		if (hasData && hasKey) return Brushes.Black;
+		if (hasData) return Brushes.DarkGoldenrod;
+		return Brushes.Gray;
+	}
 }
 
 public class ProfileItem {
-    public string Name { get; set; } = string.Empty;
-    public bool HasData { get; set; }
-    public bool HasKey { get; set; }
-    public Brush DotColor { get; set; } = Brushes.Gray;
+	public string Name { get; set; } = string.Empty;
+	public bool HasData { get; set; }
+	public bool HasKey { get; set; }
+	public Brush DotColor { get; set; } = Brushes.Gray;
+	public Brush NameBrush { get; set; } = Brushes.Black;
 }

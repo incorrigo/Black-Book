@@ -16,295 +16,290 @@ using System.Windows.Data;
 namespace BlackBook.Views;
 
 public partial class CorrespondenceEntryWindow : Window {
-    private readonly BlackBookContainer data;
-    private readonly ObservableCollection<Person> people;
-    private readonly ObservableCollection<Company> companies;
-    private readonly ObservableCollection<Situation> situations;
-    private readonly ObservableCollection<Interaction> interactions;
+	private readonly BlackBookContainer data;
+	private readonly ObservableCollection<Person> people;
+	private readonly ObservableCollection<Company> companies;
+	private readonly ObservableCollection<Situation> situations;
+	private readonly ObservableCollection<Interaction> interactions;
 
-    public CorrespondenceEntryWindow () {
-        InitializeComponent();
-        data = SessionManager.Data!;
-        DataContext = data;
-        people = data.People;
-        companies = data.Companies;
-        situations = data.Situations;
-        interactions = data.Interactions;
-        TimestampText.Text = DateTime.Now.ToString("yyyy-MM-dd [dddd] - HH:mm");
-        PersonComboBox.SelectionChanged += PersonComboBox_SelectionChanged;
-        PersonComboBox.LostFocus += PersonComboBox_LostFocus;
-        HistoryList.SelectionChanged += HistoryList_SelectionChanged;
-        // Pre-load history if person field already has content
-        LoadInteractionHistory();
-    }
+	public CorrespondenceEntryWindow () {
+		InitializeComponent();
+		data = SessionManager.Data!;
+		DataContext = data;
+		people = data.People;
+		companies = data.Companies;
+		situations = data.Situations;
+		interactions = data.Interactions;
+		TimestampText.Text = DateTime.Now.ToString("yyyy-MM-dd [dddd] - HH:mm");
+		PersonComboBox.SelectionChanged += PersonComboBox_SelectionChanged;
+		PersonComboBox.LostFocus += PersonComboBox_LostFocus;
+		HistoryList.SelectionChanged += HistoryList_SelectionChanged;
+		// Pre-load history if person field already has content
+		LoadInteractionHistory();
+	}
 
-    private void LoadInteractionHistory () {
-        var name = PersonComboBox.Text.Trim();
-        if (PersonComboBox.SelectedItem is Person selectedPerson) {
-            // Show interactions involving this person (by Id)
-            var relevant = interactions.Where(i => i.PersonId == selectedPerson.Id)
-                                       .OrderByDescending(i => i.Timestamp)
-                                       .ToList();
-            HistoryList.ItemsSource = relevant;
-        }
-        else if (!string.IsNullOrWhiteSpace(name)) {
-            // If a name is typed (not selected from list), find matching person
-            var relevant = interactions.Where(i => {
-                var p = people.FirstOrDefault(p => p.Id == i.PersonId);
-                return p != null && p.Name.Equals(name, StringComparison.OrdinalIgnoreCase);
-            })
-                .OrderByDescending(i => i.Timestamp)
-                .ToList();
-            HistoryList.ItemsSource = relevant;
-        }
-        else {
-            HistoryList.ItemsSource = null;
-        }
-    }
+	private void LoadInteractionHistory () {
+		var name = PersonComboBox.Text.Trim();
+		if (PersonComboBox.SelectedItem is Person selectedPerson) {
+			// Show interactions involving this person (by Id)
+			var relevant = interactions.Where(i => i.PersonId == selectedPerson.Id)
+				.OrderByDescending(i => i.Timestamp)
+				.ToList();
+			HistoryList.ItemsSource = relevant;
+		}
+		else if (!string.IsNullOrWhiteSpace(name)) {
+			// If a name is typed (not selected from list), find matching person
+			var relevant = interactions.Where(i => {
+				var p = people.FirstOrDefault(p => p.Id == i.PersonId);
+				return p != null && p.Name.Equals(name, StringComparison.OrdinalIgnoreCase);
+			})
+				.OrderByDescending(i => i.Timestamp)
+				.ToList();
+			HistoryList.ItemsSource = relevant;
+		}
+		else {
+			HistoryList.ItemsSource = null;
+		}
+	}
 
-    private void PersonComboBox_SelectionChanged (object sender, SelectionChangedEventArgs e) {
-        if (PersonComboBox.SelectedItem is Person person) {
-            // When an existing person is selected, fill related fields
-            CompanyComboBox.Text = companies.FirstOrDefault(c => c.Id == person.CompanyId)?.Name ?? string.Empty;
-            RelationshipComboBox.SelectedIndex = (int)person.Relationship;
-            LoadInteractionHistory();
-        }
-    }
+	private void PersonComboBox_SelectionChanged (object sender, SelectionChangedEventArgs e) {
+		if (PersonComboBox.SelectedItem is Person person) {
+			// When an existing person is selected, fill related fields
+			CompanyComboBox.Text = companies.FirstOrDefault(c => c.Id == person.CompanyId)?.Name ?? string.Empty;
+			RelationshipComboBox.SelectedIndex = (int)person.Relationship;
+			LoadInteractionHistory();
+		}
+	}
 
-    private void PersonComboBox_LostFocus (object sender, RoutedEventArgs e) {
-        if (!string.IsNullOrWhiteSpace(PersonComboBox.Text) && PersonComboBox.SelectedItem == null) {
-            // If user typed a name exactly matching an existing person, auto-select their relationship/company
-            var person = people.FirstOrDefault(p => p.Name.Equals(PersonComboBox.Text.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (person != null) {
-                RelationshipComboBox.SelectedIndex = (int)person.Relationship;
-                CompanyComboBox.Text = companies.FirstOrDefault(c => c.Id == person.CompanyId)?.Name ?? CompanyComboBox.Text;
-            }
-            else {
-                RelationshipComboBox.SelectedIndex = 0;
-            }
-        }
-        LoadInteractionHistory();
-    }
+	private void PersonComboBox_LostFocus (object sender, RoutedEventArgs e) {
+		if (!string.IsNullOrWhiteSpace(PersonComboBox.Text) && PersonComboBox.SelectedItem == null) {
+			// If user typed a name exactly matching an existing person, auto-select their relationship/company
+			var person = people.FirstOrDefault(p => p.Name.Equals(PersonComboBox.Text.Trim(), StringComparison.OrdinalIgnoreCase));
+			if (person != null) {
+				RelationshipComboBox.SelectedIndex = (int)person.Relationship;
+				CompanyComboBox.Text = companies.FirstOrDefault(c => c.Id == person.CompanyId)?.Name ?? CompanyComboBox.Text;
+			}
+			else {
+				RelationshipComboBox.SelectedIndex = 0;
+			}
+		}
+		LoadInteractionHistory();
+	}
 
-    private void HistoryList_SelectionChanged (object sender, SelectionChangedEventArgs e) {
+	private void HistoryList_SelectionChanged (object sender, SelectionChangedEventArgs e) {
 
-        ReplyButton.IsEnabled = HistoryList.SelectedItem != null;
-        if (HistoryList.SelectedItem is not Interaction selected) {
-            return;
-        }
-        // Populate form fields with the selected past interaction's data for viewing
-        var person = people.FirstOrDefault(p => p.Id == selected.PersonId);
-        var company = companies.FirstOrDefault(c => c.Id == selected.CompanyId);
-        var situation = situations.FirstOrDefault(s => s.Id == selected.SituationId);
+		ReplyButton.IsEnabled = HistoryList.SelectedItem != null;
+		if (HistoryList.SelectedItem is not Interaction selected) {
+			return;
+		}
+		// Populate form fields with the selected past interaction's data for viewing
+		var person = people.FirstOrDefault(p => p.Id == selected.PersonId);
+		var company = companies.FirstOrDefault(c => c.Id == selected.CompanyId);
+		var situation = situations.FirstOrDefault(s => s.Id == selected.SituationId);
 
-        PersonComboBox.Text = person?.Name ?? "";
-        CompanyComboBox.Text = company?.Name ?? "";
-        NotesTextBox.Text = selected.Notes ?? "";
-        DirectionComboBox.SelectedIndex = (int)selected.Direction;
-        InteractionTypeComboBox.SelectedIndex = (int)selected.Type;
-        RelationshipComboBox.SelectedIndex = person is not null ? (int)person.Relationship : 0;
-        SituationComboBox.Text = situation?.Title ?? "";
+		PersonComboBox.Text = person?.Name ?? "";
+		CompanyComboBox.Text = company?.Name ?? "";
+		NotesTextBox.Text = selected.Notes ?? "";
+		DirectionComboBox.SelectedIndex = (int)selected.Direction;
+		InteractionTypeComboBox.SelectedIndex = (int)selected.Type;
+		RelationshipComboBox.SelectedIndex = person is not null ? (int)person.Relationship : 0;
+		SituationComboBox.Text = situation?.Title ?? "";
 
-        // Make form read-only to avoid editing historical entry
-        SetFormReadonly(true);
-    }
+		// Make form read-only to avoid editing historical entry
+		SetFormReadonly(true);
+	}
 
-    private void Cancel_Click (object sender, RoutedEventArgs e) {
-        Close();
-    }
+	private void Cancel_Click (object sender, RoutedEventArgs e) {
+		Close();
+	}
 
-    private async void Save_Click (object sender, RoutedEventArgs e) {
-        if (string.IsNullOrWhiteSpace(PersonComboBox.Text) || string.IsNullOrWhiteSpace(NotesTextBox.Text)) {
-            MessageBox.Show(
-                "You need to give a name and notes about the encounter\r\n" +
-                "\r\nAnything that doesn't exist will be created for you. Just type it in ...",
-                "Black Book",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-            return;
-        }
+	private async void Save_Click (object sender, RoutedEventArgs e) {
+		if (string.IsNullOrWhiteSpace(PersonComboBox.Text) || string.IsNullOrWhiteSpace(NotesTextBox.Text)) {
+			MessageBox.Show(
+				"You need to give a name and notes about the encounter\r\n" +
+				"\r\nAnything that doesn't exist will be created for you. Just type it in ...",
+				"Black Book",
+				MessageBoxButton.OK,
+				MessageBoxImage.Information);
+			return;
+		}
 
-        // ─── Situation explicitly resolved first ────
-        Situation situation;
-        var situationTitle = SituationComboBox.Text.Trim();
-        if (!string.IsNullOrEmpty(situationTitle)) {
-            situation = situations.FirstOrDefault(s => s.Title.Equals(situationTitle, StringComparison.OrdinalIgnoreCase))
-                        ?? new Situation {
-                            Title = situationTitle,
-                            Status = SituationStatus.New
-                        };
-            if (!situations.Contains(situation)) situations.Add(situation);
-        }
-        else {
-            situation = situations.FirstOrDefault(s => s.Title.Equals("AdHoc", StringComparison.OrdinalIgnoreCase))
-                        ?? new Situation {
-                            Title = "Untitled Situation",
-                            Status = SituationStatus.New,
-                            Description = "No description specified"
-                        };
-            if (!situations.Contains(situation)) situations.Add(situation);
-        }
+		// ─── Situation explicitly resolved first ────
+		Situation situation;
+		var situationTitle = SituationComboBox.Text.Trim();
+		if (!string.IsNullOrEmpty(situationTitle)) {
+			situation = situations.FirstOrDefault(s => s.Title.Equals(situationTitle, StringComparison.OrdinalIgnoreCase))
+				?? new Situation {
+					Title = situationTitle,
+					Status = SituationStatus.New
+				};
+			if (!situations.Contains(situation)) situations.Add(situation);
+		}
+		else {
+			situation = situations.FirstOrDefault(s => s.Title.Equals("AdHoc", StringComparison.OrdinalIgnoreCase))
+				?? new Situation {
+					Title = "Untitled Situation",
+					Status = SituationStatus.New,
+					Description = "No description specified"
+				};
+			if (!situations.Contains(situation)) situations.Add(situation);
+		}
 
-        // ─── Objective explicitly resolved second ────
-        Objective objective = null;
-        var objectiveTitle = ObjectiveComboBox.Text.Trim();
-        if (!string.IsNullOrWhiteSpace(objectiveTitle)) {
-            objective = data.Objectives.FirstOrDefault(o => o.Title.Equals(objectiveTitle, StringComparison.OrdinalIgnoreCase))
-                        ?? new Objective {
-                            Title = objectiveTitle,
-                            SituationId = situation.Id,
-                            Created = DateTime.UtcNow
-                        };
-            if (!data.Objectives.Contains(objective)) data.Objectives.Add(objective);
-        }
+		// ─── Objective explicitly resolved second ────
+		Objective objective = null;
+		var objectiveTitle = ObjectiveComboBox.Text.Trim();
+		if (!string.IsNullOrWhiteSpace(objectiveTitle)) {
+			objective = data.Objectives.FirstOrDefault(o => o.Title.Equals(objectiveTitle, StringComparison.OrdinalIgnoreCase))
+				?? new Objective {
+					Title = objectiveTitle,
+					SituationId = situation.Id,
+					Created = DateTime.UtcNow
+				};
+			if (!data.Objectives.Contains(objective)) data.Objectives.Add(objective);
+		}
 
-        // ─── Person explicitly resolved third ────
-        var personName = PersonComboBox.Text.Trim();
-        var person = people.FirstOrDefault(p => p.Name.Equals(personName, StringComparison.OrdinalIgnoreCase))
-                     ?? new Person { Name = personName };
-        if (!people.Contains(person)) people.Add(person);
-        person.Relationship = (RelationshipType)RelationshipComboBox.SelectedIndex;
+		// ─── Person explicitly resolved third ────
+		var personName = PersonComboBox.Text.Trim();
+		var person = people.FirstOrDefault(p => p.Name.Equals(personName, StringComparison.OrdinalIgnoreCase))
+			?? new Person { Name = personName };
+		if (!people.Contains(person)) people.Add(person);
+		person.Relationship = (RelationshipType)RelationshipComboBox.SelectedIndex;
 
-        // ─── Company explicitly resolved fourth ────
-        Company company = null;
-        var companyName = CompanyComboBox.Text.Trim();
-        if (!string.IsNullOrEmpty(companyName)) {
-            company = companies.FirstOrDefault(c => c.Name.Equals(companyName, StringComparison.OrdinalIgnoreCase))
-                      ?? new Company { Name = companyName };
-            if (!companies.Contains(company)) companies.Add(company);
-            person.CompanyId = company.Id;
-        }
-        else {
-            person.CompanyId = null;
-        }
+		// ─── Company explicitly resolved fourth ────
+		Company company = null;
+		var companyName = CompanyComboBox.Text.Trim();
+		if (!string.IsNullOrEmpty(companyName)) {
+			company = companies.FirstOrDefault(c => c.Name.Equals(companyName, StringComparison.OrdinalIgnoreCase))
+				?? new Company { Name = companyName };
+			if (!companies.Contains(company)) companies.Add(company);
+			person.CompanyId = company.Id;
+		}
+		else {
+			person.CompanyId = null;
+		}
 
-        // ─── Explicitly create Interaction last ────
-        var interaction = new Interaction {
-            PersonId = person.Id,
-            CompanyId = person.CompanyId,
-            SituationId = situation.Id,
-            ObjectiveId = objective?.Id,
-            Direction = (InteractionDirection)DirectionComboBox.SelectedIndex,
-            Type = (InteractionType)InteractionTypeComboBox.SelectedIndex,
-            Notes = NotesTextBox.Text.Trim(),
-            Timestamp = DateTime.UtcNow
-        };
-        interactions.Add(interaction);
+		// ─── Explicitly create Interaction last ────
+		var interaction = new Interaction {
+			PersonId = person.Id,
+			CompanyId = person.CompanyId,
+			SituationId = situation.Id,
+			ObjectiveId = objective?.Id,
+			Direction = (InteractionDirection)DirectionComboBox.SelectedIndex,
+			Type = (InteractionType)InteractionTypeComboBox.SelectedIndex,
+			Notes = NotesTextBox.Text.Trim(),
+			Timestamp = DateTime.UtcNow
+		};
+		interactions.Add(interaction);
 
-        try {
-            await SecureProfileManager.SaveProfileAsync(
-                SessionManager.CurrentUserName,
-                SessionManager.CurrentPassword,
-                SessionManager.Data!,
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Users"),
-                CancellationToken.None);
-        }
-        catch (Exception ex) {
-            MessageBox.Show($"Failed to save data:\n{ex.Message}",
-                            "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            return;
-        }
+		try {
+			await SessionManager.SaveCurrentProfileAsync(CancellationToken.None);
+		}
+		catch (Exception ex) {
+			MessageBox.Show($"Failed to save data:\n{ex.Message}",
+				"Error", MessageBoxButton.OK, MessageBoxImage.Error);
+			return;
+		}
 
-        CollectionViewSource.GetDefaultView(situations).Refresh();
-        CollectionViewSource.GetDefaultView(interactions).Refresh();
-        person?.NotifyListsChanged();
-        company?.NotifyListsChanged();
-        situation.NotifyListsChanged();
-        objective?.NotifyListsChanged();
+		CollectionViewSource.GetDefaultView(situations).Refresh();
+		CollectionViewSource.GetDefaultView(interactions).Refresh();
+		person?.NotifyListsChanged();
+		company?.NotifyListsChanged();
+		situation.NotifyListsChanged();
+		objective?.NotifyListsChanged();
 
-        MessageBox.Show("Your correspondence has been filed", "Black Book",
-                        MessageBoxButton.OK, MessageBoxImage.Information);
+		MessageBox.Show("Your correspondence has been filed", "Black Book",
+			MessageBoxButton.OK, MessageBoxImage.Information);
 
-        DialogResult = true;
-        Close();
-    }
+		DialogResult = true;
+		Close();
+	}
 
 
-    private void ReplyToSelected_Click (object sender, RoutedEventArgs e) {
-        if (HistoryList.SelectedItem is not Interaction selected) {
-            return;
-        }
-        // Prepare form to enter a response to the selected interaction
-        var person = people.FirstOrDefault(p => p.Id == selected.PersonId);
-        var company = companies.FirstOrDefault(c => c.Id == selected.CompanyId);
-        var situation = situations.FirstOrDefault(s => s.Id == selected.SituationId);
-        if (person == null || company == null) {
-            return;
-        }
-        PersonComboBox.Text = person.Name;
-        CompanyComboBox.Text = company.Name;
-        RelationshipComboBox.SelectedIndex = (int)person.Relationship;
-        // Set opposite direction for reply (incoming <-> outgoing, mutual -> outgoing by default)
-        DirectionComboBox.SelectedIndex = selected.Direction == InteractionDirection.Incoming
-                                          ? (int)InteractionDirection.Outgoing
-                                          : (int)InteractionDirection.Incoming;
-        if (selected.Direction == InteractionDirection.Mutual) {
-            DirectionComboBox.SelectedIndex = (int)InteractionDirection.Outgoing;
-        }
-        InteractionTypeComboBox.SelectedIndex = (int)selected.Type;
-        SituationComboBox.Text = situation?.Title ?? "";
-        NotesTextBox.Text = "";
-        // Enable form for new entry
-        SetFormReadonly(false);
-        // Clear selection to avoid confusion
-        HistoryList.SelectedItem = null;
-    }
+	private void ReplyToSelected_Click (object sender, RoutedEventArgs e) {
+		if (HistoryList.SelectedItem is not Interaction selected) {
+			return;
+		}
+		// Prepare form to enter a response to the selected interaction
+		var person = people.FirstOrDefault(p => p.Id == selected.PersonId);
+		var company = companies.FirstOrDefault(c => c.Id == selected.CompanyId);
+		var situation = situations.FirstOrDefault(s => s.Id == selected.SituationId);
+		if (person == null || company == null) {
+			return;
+		}
+		PersonComboBox.Text = person.Name;
+		CompanyComboBox.Text = company.Name;
+		RelationshipComboBox.SelectedIndex = (int)person.Relationship;
+		// Set opposite direction for reply (incoming <-> outgoing, mutual -> outgoing by default)
+		DirectionComboBox.SelectedIndex = selected.Direction == InteractionDirection.Incoming
+			? (int)InteractionDirection.Outgoing
+			: (int)InteractionDirection.Incoming;
+		if (selected.Direction == InteractionDirection.Mutual) {
+			DirectionComboBox.SelectedIndex = (int)InteractionDirection.Outgoing;
+		}
+		InteractionTypeComboBox.SelectedIndex = (int)selected.Type;
+		SituationComboBox.Text = situation?.Title ?? "";
+		NotesTextBox.Text = "";
+		// Enable form for new entry
+		SetFormReadonly(false);
+		// Clear selection to avoid confusion
+		HistoryList.SelectedItem = null;
+	}
 
-    private void SetFormReadonly (bool isReadonly) {
-        PersonComboBox.IsEnabled = !isReadonly;
-        CompanyComboBox.IsEnabled = !isReadonly;
-        NotesTextBox.IsReadOnly = isReadonly;
-        SituationComboBox.IsEnabled = !isReadonly;
-        DirectionComboBox.IsEnabled = !isReadonly;
-        InteractionTypeComboBox.IsEnabled = !isReadonly;
-        RelationshipComboBox.IsEnabled = !isReadonly;
-        SaveButton.IsEnabled = !isReadonly;
-    }
+	private void SetFormReadonly (bool isReadonly) {
+		PersonComboBox.IsEnabled = !isReadonly;
+		CompanyComboBox.IsEnabled = !isReadonly;
+		NotesTextBox.IsReadOnly = isReadonly;
+		SituationComboBox.IsEnabled = !isReadonly;
+		DirectionComboBox.IsEnabled = !isReadonly;
+		InteractionTypeComboBox.IsEnabled = !isReadonly;
+		RelationshipComboBox.IsEnabled = !isReadonly;
+		SaveButton.IsEnabled = !isReadonly;
+	}
 
-    // Helper methods to prefill data for new interactions/replies:
+	// Helper methods to prefill data for new interactions/replies:
 
-    public void PrefillPerson (Person person) {
-        // Select the person to auto-fill their details
-        PersonComboBox.SelectedItem = person;
-    }
+	public void PrefillPerson (Person person) {
+		// Select the person to auto-fill their details
+		PersonComboBox.SelectedItem = person;
+	}
 
-    public void PrefillSituation (Situation situation) {
-        SituationComboBox.SelectedItem = situation;
-    }
+	public void PrefillSituation (Situation situation) {
+		SituationComboBox.SelectedItem = situation;
+	}
 
-    public void PrefillCompany (Company company) {
-        CompanyComboBox.SelectedItem = company;
-    }
+	public void PrefillCompany (Company company) {
+		CompanyComboBox.SelectedItem = company;
+	}
 
-    public void PrefillForReply (Interaction selected) {
+	public void PrefillForReply (Interaction selected) {
 
-        // Load the contact and situation information for quick response control
-        var person = people.FirstOrDefault(p => p.Id == selected.PersonId);
-        var company = companies.FirstOrDefault(c => c.Id == selected.CompanyId);
-        var situation = situations.FirstOrDefault(s => s.Id == selected.SituationId);
+		// Load the contact and situation information for quick response control
+		var person = people.FirstOrDefault(p => p.Id == selected.PersonId);
+		var company = companies.FirstOrDefault(c => c.Id == selected.CompanyId);
+		var situation = situations.FirstOrDefault(s => s.Id == selected.SituationId);
 
-        PersonComboBox.Text = person?.Name ?? "";
-        CompanyComboBox.Text = company?.Name ?? "";
-        RelationshipComboBox.SelectedIndex = person != null ? (int)person.Relationship : 0;
-        SituationComboBox.Text = situation?.Title ?? "";
+		PersonComboBox.Text = person?.Name ?? "";
+		CompanyComboBox.Text = company?.Name ?? "";
+		RelationshipComboBox.SelectedIndex = person != null ? (int)person.Relationship : 0;
+		SituationComboBox.Text = situation?.Title ?? "";
 
-        // Reverses the direction from Incoming --> Outgoing / Outgoing --> Incoming
-        DirectionComboBox.SelectedIndex = selected.Direction == InteractionDirection.Incoming
-                                          ? (int)InteractionDirection.Outgoing
-                                          : selected.Direction == InteractionDirection.Outgoing
-                                              ? (int)InteractionDirection.Incoming
-                                              : (int)InteractionDirection.Outgoing;
+		// Reverses the direction from Incoming --> Outgoing / Outgoing --> Incoming
+		DirectionComboBox.SelectedIndex = selected.Direction == InteractionDirection.Incoming
+			? (int)InteractionDirection.Outgoing
+			: selected.Direction == InteractionDirection.Outgoing
+				? (int)InteractionDirection.Incoming
+				: (int)InteractionDirection.Outgoing;
 
-        // Match the correspondence type to bounce FAO
-        InteractionTypeComboBox.SelectedIndex = (int)selected.Type;
-        NotesTextBox.Text = "";
+		// Match the correspondence type to bounce FAO
+		InteractionTypeComboBox.SelectedIndex = (int)selected.Type;
+		NotesTextBox.Text = "";
 
-        SetFormReadonly(false);
-        HistoryList.SelectedItem = null;
+		SetFormReadonly(false);
+		HistoryList.SelectedItem = null;
 
-        // Loads recent interactions with person / switch straight to write-up interaction notes
-        LoadInteractionHistory();
-        NotesTextBox.Focus();
-    }
+		// Loads recent interactions with person / switch straight to write-up interaction notes
+		LoadInteractionHistory();
+		NotesTextBox.Focus();
+	}
 
 }

@@ -1,24 +1,37 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
-  <PropertyGroup>
-    <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
-    <RootNamespace>BlackBook</RootNamespace>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <UseWPF>true</UseWPF>
-    <AssemblyOriginatorKeyFile>B:\car-crashes\Incorrigo_Syx_SCA_Digital_Software_Manufacturing.pfx</AssemblyOriginatorKeyFile>
-    <ApplicationIcon>Assets\syx.ico</ApplicationIcon>
-    <DelaySign>True</DelaySign>
-  </PropertyGroup>
+	<PropertyGroup>
+		<OutputType>WinExe</OutputType>
+		<TargetFramework>net8.0-windows</TargetFramework>
+		<RootNamespace>BlackBook</RootNamespace>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<UseWPF>true</UseWPF>
+		<ApplicationIcon>Assets\syx.ico</ApplicationIcon>
+		<!-- Code signing is opt-in so normal local builds never depend on private cert files. -->
+		<EnableCodeSigning Condition=" '$(EnableCodeSigning)' == '' ">false</EnableCodeSigning>
+		<SignPfxPath>..\INCORRIGO_SYX_ENGLAND.PFX</SignPfxPath>
+		<SignToolPath Condition=" '$(SignToolPath)' == '' ">signtool.exe</SignToolPath>
+	</PropertyGroup>
 
-  <ItemGroup>
-    <Content Include="Assets\syx.ico" />
-    <Content Include="favicon.png" />
-  </ItemGroup>
+	<ItemGroup>
+		<Content Include="Assets\syx.ico" />
+		<Content Include="favicon.png" />
+	</ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Include="Konscious.Security.Cryptography.Argon2" Version="1.3.1" />
-  </ItemGroup>
+	<ItemGroup>
+		<PackageReference Include="Konscious.Security.Cryptography.Argon2" Version="1.3.1" />
+	</ItemGroup>
+
+	<Target Name="SignBinaries" AfterTargets="Build" Condition=" '$(EnableCodeSigning)' == 'true' ">
+		<Error Condition=" !Exists('$(SignPfxPath)') " Text="Code signing was requested but $(SignPfxPath) was not found." />
+		<Error Condition=" '$(SIGN_PFX_PASSWORD)' == '' " Text="Code signing was requested but SIGN_PFX_PASSWORD is not set." />
+		<ItemGroup>
+			<FilesToSign Include="$(TargetDir)**\*.exe" />
+			<FilesToSign Include="$(TargetDir)**\*.dll" />
+		</ItemGroup>
+		<Message Importance="High" Text="Signing @(FilesToSign->'%(Filename)%(Extension)', ', ') using $(SignPfxPath)" />
+		<Exec Condition=" '@(FilesToSign)' != '' " Command="&quot;$(SignToolPath)&quot; sign /fd SHA256 /f &quot;$(SignPfxPath)&quot; /p &quot;$(SIGN_PFX_PASSWORD)&quot; /tr http://timestamp.digicert.com /td SHA256 @(FilesToSign->'&quot;%(FullPath)&quot;', ' ')" />
+	</Target>
 
 </Project>
