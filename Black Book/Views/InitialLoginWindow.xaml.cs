@@ -5,7 +5,9 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace BlackBook.Views;
 
@@ -68,11 +70,24 @@ public partial class InitialLoginWindow : Window {
 
 	private void ProfileList_SelectionChanged (object sender, SelectionChangedEventArgs e) {
 		PasswordInput.Clear();
+		FocusSelectedProfilePassword();
+	}
 
-		// Dispatcher guarantees UI focus update
+	private void ProfileList_PreviewMouseLeftButtonUp (object sender, MouseButtonEventArgs e) {
+		if (e.OriginalSource is DependencyObject source &&
+			ItemsControl.ContainerFromElement(ProfileList, source) is ListViewItem { IsSelected: true }) {
+			FocusSelectedProfilePassword();
+		}
+	}
+
+	private void FocusSelectedProfilePassword () {
+		if (ProfileList.SelectedItem is not ProfileItem selectedProfile) return;
+
 		Dispatcher.BeginInvoke(new Action(() => {
-			PasswordInput.Focus();
-		}), System.Windows.Threading.DispatcherPriority.Background);
+			if (ProfileList.SelectedItem == selectedProfile) {
+				PasswordInput.Focus();
+			}
+		}), DispatcherPriority.Input);
 	}
 
 
